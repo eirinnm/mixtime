@@ -27,6 +27,64 @@ function setup(storage = new Map()) {
 }
 const track = { id: '1', name: 'Track, "One"', artist: 'Artist', totalTime: 300, activeDuration: 240, avgBpm: 120 };
 
+function selectionApp() {
+  const { app } = setup();
+  app.tracks = Object.fromEntries(['a', 'b', 'c', 'd'].map(id => [id, { ...track, id }]));
+  app.selectedPlaylist = { trackKeys: ['a', 'b', 'c', 'd'] };
+  return app;
+}
+
+test('shift-click selects the range between the anchor and the clicked row', () => {
+  const app = selectionApp();
+  app.handleTrackSelect({ shiftKey: false }, 1);
+  assert.deepEqual([...app.selectedTrackIds], ['b']);
+
+  app.handleTrackSelect({ shiftKey: true }, 3);
+  assert.deepEqual([...app.selectedTrackIds], ['b', 'c', 'd']);
+
+  // The anchor stays put, so shift-clicking above it extends backwards.
+  app.handleTrackSelect({ shiftKey: true }, 0);
+  assert.deepEqual([...app.selectedTrackIds], ['b', 'c', 'd', 'a']);
+
+  // Plain clicks still toggle and move the anchor.
+  app.handleTrackSelect({ shiftKey: false }, 0);
+  assert.deepEqual([...app.selectedTrackIds], ['b', 'c', 'd']);
+  app.handleTrackSelect({ shiftKey: true }, 1);
+  assert.deepEqual([...app.selectedTrackIds], ['b', 'c', 'd', 'a']);
+});
+
+test('shift-click without an anchor behaves like a plain toggle', () => {
+  const app = selectionApp();
+  app.handleTrackSelect({ shiftKey: true }, 2);
+  assert.deepEqual([...app.selectedTrackIds], ['c']);
+  app.selectionAnchor = 99;
+  app.handleTrackSelect({ shiftKey: true }, 0);
+  assert.deepEqual([...app.selectedTrackIds], ['c', 'a']);
+});
+
+test('selection changes pulse the footer durations', () => {
+  const app = selectionApp();
+  assert.equal(app.pulsePhase, '');
+  app.handleTrackSelect({ shiftKey: false }, 0);
+  assert.equal(app.pulsePhase, 'a');
+  app.handleTrackSelect({ shiftKey: true }, 2);
+  assert.equal(app.pulsePhase, 'b');
+  app.handleTrackSelect({ shiftKey: false }, 0);
+  assert.equal(app.pulsePhase, 'a');
+  // Re-assigning the same ids is not a change, so nothing pulses.
+  app.updateSelection(app.selectedTrackIds.slice());
+  assert.equal(app.pulsePhase, 'a');
+});
+
+test('track rows and footer durations are wired to the selection and pulse hooks', () => {
+  const { dom } = setup();
+  const mainMarkup = [...dom.window.document.querySelectorAll('main template')]
+    .map(t => t.innerHTML).join('');
+  assert.match(mainMarkup, /handleTrackSelect\(\$event, i\)/);
+  const footer = dom.window.document.querySelector('footer').innerHTML;
+  assert.equal(footer.match(/value-pulse-/g).length, 3);
+});
+
 test('adds selections, permits repeated entries, adjusts BPM and persists order', () => {
   const { app, storage } = setup();
   app.tracks = { '1': track };

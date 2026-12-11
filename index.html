@@ -35,6 +35,22 @@
     ::-webkit-scrollbar-track { background: #1a1a1a; }
     ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
     ::-webkit-scrollbar-thumb:hover { background: #555; }
+    /* Footer duration pulse. Two keyframe sets alternate so every selection change restarts it. */
+    @keyframes value-pulse-a {
+      0% { transform: scale(1); }
+      30% { transform: scale(1.15); color: #4ade80; text-shadow: 0 0 12px rgba(29, 185, 84, 0.75); }
+      100% { transform: scale(1); }
+    }
+    @keyframes value-pulse-b {
+      0% { transform: scale(1); }
+      30% { transform: scale(1.15); color: #4ade80; text-shadow: 0 0 12px rgba(29, 185, 84, 0.75); }
+      100% { transform: scale(1); }
+    }
+    .value-pulse-a { animation: value-pulse-a 450ms ease-out; }
+    .value-pulse-b { animation: value-pulse-b 450ms ease-out; }
+    @media (prefers-reduced-motion: reduce) {
+      .value-pulse-a, .value-pulse-b { animation: none; }
+    }
   </style>
 </head>
 <body class="bg-rb-bg text-zinc-200 h-screen flex flex-col overflow-hidden" x-cloak x-data="app">
@@ -130,7 +146,10 @@
     <!-- Main: Track table -->
     <main x-show="fileLoaded" class="flex-1 flex flex-col min-w-0 overflow-x-auto">
       <div class="px-3 py-2 border-b border-rb-border flex items-center justify-between gap-2">
-        <span class="text-sm text-zinc-400" x-text="selectedPlaylist ? selectedPlaylist.name : 'Collection'"></span>
+        <div class="flex items-baseline gap-3 min-w-0">
+          <span class="text-sm text-zinc-400 truncate" x-text="selectedPlaylist ? selectedPlaylist.name : 'Collection'"></span>
+          <span x-show="currentTracks.length > 1" class="hidden lg:inline text-xs text-zinc-500 shrink-0">Shift-click selects a range</span>
+        </div>
         <button type="button" @click="addToSet()" :disabled="!selectedTracks.length"
                 class="bg-rb-accent text-zinc-900 text-sm font-semibold px-3 py-1 rounded disabled:opacity-40">Add selected to set</button>
       </div>
@@ -163,12 +182,15 @@
           </div>
         </template>
         <template x-for="(t, i) in currentTracks" :key="i">
-          <div class="flex items-center px-2 py-1 text-sm border-b border-rb-border/50 hover:bg-rb-rowHover transition-colors cursor-default"
-               :class="i % 2 === 0 ? 'bg-rb-row' : 'bg-rb-rowAlt'">
+          <div class="flex items-center px-2 py-1 text-sm border-b border-rb-border/50 hover:bg-rb-rowHover transition-colors cursor-pointer"
+               :class="i % 2 === 0 ? 'bg-rb-row' : 'bg-rb-rowAlt'"
+               @click="handleTrackSelect($event, i)"
+               title="Click to select. Shift-click to select a range.">
             <div class="w-8 shrink-0 flex justify-center">
               <input type="checkbox" class="accent-rb-accent"
                      :checked="selectedTrackIds.includes(t.id)"
-                     @change="toggleTrack(t.id)">
+                     :aria-label="'Select ' + t.name"
+                     @click.stop="handleTrackSelect($event, i)">
             </div>
             <div class="w-10 shrink-0 text-center text-zinc-500 text-xs" x-text="i + 1"></div>
             <div class="flex-[3] min-w-0 px-1 truncate text-zinc-100" x-text="t.name"></div>
@@ -311,16 +333,16 @@
   <!-- Footer: Summary -->
   <footer x-show="fileLoaded" class="bg-rb-header border-t border-rb-border px-4 py-2 flex items-center gap-6 text-sm shrink-0">
     <div class="text-zinc-400">
-      Selected: <span class="text-white font-medium" x-text="selectedTrackIds.length">0</span> tracks
+      Selected: <span class="text-white font-medium inline-block" x-text="selectedTrackIds.length">0</span> tracks
     </div>
     <div class="text-zinc-400">
-      Total duration: <span class="text-white font-medium" x-text="formatTime(totalDuration)">0:00</span>
+      Total duration: <span class="text-white font-medium inline-block" :class="pulsePhase ? 'value-pulse-' + pulsePhase : ''" x-text="formatTime(totalDuration)">0:00</span>
     </div>
     <div class="text-zinc-400">
-      Active duration: <span class="text-white font-medium" x-text="formatTime(nativeDuration)">0:00</span>
+      Active duration: <span class="text-white font-medium inline-block" :class="pulsePhase ? 'value-pulse-' + pulsePhase : ''" x-text="formatTime(nativeDuration)">0:00</span>
     </div>
     <div class="text-zinc-400">
-      Performance BPM duration: <span class="text-white font-medium" x-text="formatTime(perfDuration)">0:00</span>
+      Performance BPM duration: <span class="text-white font-medium inline-block" :class="pulsePhase ? 'value-pulse-' + pulsePhase : ''" x-text="formatTime(perfDuration)">0:00</span>
     </div>
     <div class="flex items-center gap-2 ml-auto">
       <label class="text-zinc-400">Performance BPM:</label>
@@ -347,6 +369,8 @@
         exportFormat: 'csv',
         storageError: '',
         setPanelOpen: false,
+        selectionAnchor: null,
+        pulsePhase: '',
 
         init() {
           try {
@@ -382,7 +406,7 @@
               playedBpm: Number.isFinite(this.performanceBpm) && this.performanceBpm > 0 ? this.performanceBpm : null });
           });
           if (this.selectedTracks.length) this.setPanelOpen = true;
-          this.selectedTrackIds = [];
+          this.updateSelection([]);
           this.saveSet();
         },
 
@@ -531,7 +555,8 @@
           }
 
           this.selectedPlaylist = null;
-          this.selectedTrackIds = [];
+          this.updateSelection([]);
+          this.selectionAnchor = null;
           this.fileLoaded = true;
         },
 
@@ -656,7 +681,8 @@
 
         selectPlaylist(node) {
           this.selectedPlaylist = node;
-          this.selectedTrackIds = [];
+          this.selectionAnchor = null;
+          this.updateSelection([]);
         },
 
         // ─── Track table ───────────────────────────────
@@ -677,25 +703,57 @@
         },
 
         toggleSelectAll() {
+          this.selectionAnchor = null;
           if (this.allSelected) {
             // Deselect all in current view
             const ids = new Set(this.currentTracks.map(t => t.id));
-            this.selectedTrackIds = this.selectedTrackIds.filter(id => !ids.has(id));
+            this.updateSelection(this.selectedTrackIds.filter(id => !ids.has(id)));
           } else {
             // Select all in current view
             const existing = new Set(this.selectedTrackIds);
             this.currentTracks.forEach(t => existing.add(t.id));
-            this.selectedTrackIds = [...existing];
+            this.updateSelection([...existing]);
           }
         },
 
-        toggleTrack(id) {
-          const idx = this.selectedTrackIds.indexOf(id);
-          if (idx >= 0) {
-            this.selectedTrackIds.splice(idx, 1);
+        handleTrackSelect(event, index) {
+          const tracks = this.currentTracks;
+          const track = tracks[index];
+          if (!track) return;
+          const anchor = this.selectionAnchor;
+          if (event && event.shiftKey && anchor !== null && anchor >= 0 && anchor < tracks.length) {
+            // Extend from the anchor, keeping anything already selected outside the range.
+            const start = Math.min(anchor, index);
+            const end = Math.max(anchor, index);
+            const ids = new Set(this.selectedTrackIds);
+            for (let i = start; i <= end; i++) ids.add(tracks[i].id);
+            this.updateSelection([...ids]);
           } else {
-            this.selectedTrackIds.push(id);
+            this.toggleTrack(track.id, index);
           }
+          // The browser toggles a clicked checkbox itself, so keep it in sync with the selection.
+          const target = event && event.target;
+          if (target && target.type === 'checkbox') target.checked = this.selectedTrackIds.includes(track.id);
+        },
+
+        toggleTrack(id, index = null) {
+          this.selectionAnchor = index;
+          const ids = this.selectedTrackIds.includes(id)
+            ? this.selectedTrackIds.filter(selected => selected !== id)
+            : [...this.selectedTrackIds, id];
+          this.updateSelection(ids);
+        },
+
+        updateSelection(ids) {
+          const previous = this.selectedTrackIds;
+          const changed = previous.length !== ids.length || ids.some((id, i) => id !== previous[i]);
+          this.selectedTrackIds = ids;
+          if (changed) this.pulseDurations();
+        },
+
+        pulseDurations() {
+          // Alternate between two identical animations so each change restarts the pulse.
+          this.pulsePhase = this.pulsePhase === 'a' ? 'b' : 'a';
         },
 
         // ─── Visual bar helpers ────────────────────────

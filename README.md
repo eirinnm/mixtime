@@ -12,7 +12,7 @@ No installation required — runs entirely in your browser.
 2. Export your rekordbox collection: **File → Export Collection in xml format**.
 3. Drag and drop the exported XML file onto the Mixtime window, or click **Browse for file**.
 4. Browse your playlists in the left panel and click one to view its tracks.
-5. Check the tracks you plan to play in your set.
+5. Check the tracks you plan to play in your set. Click a row (or its checkbox) to toggle it; hold **Shift** and click another row to select the whole range between the two.
 6. The summary bar at the bottom shows the estimated duration of your selection.
 
 ## Set builder
@@ -31,7 +31,7 @@ Browser storage is specific to this site and browser; private browsing, storage 
 
 ## Duration estimates
 
-Three duration values are shown for the selected tracks:
+Three duration values are shown for the selected tracks. They pulse whenever the selection changes, so it is easy to spot the new totals in the footer.
 
 | Metric | Description |
 |---|---|
